@@ -1,0 +1,3 @@
+# Configurazione locale autonoma del tool Finanza
+data_dir: "main_workspace/data/Contabilità"
+max_backups: 5

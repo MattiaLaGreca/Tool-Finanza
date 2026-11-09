@@ -1,0 +1,30 @@
+{
+  "categories": {
+    "income": [
+      "extra",
+      "lavoro",
+      "paghetta",
+      "ripetizioni",
+      "vecchiuzzo",
+      "veronese"
+    ],
+    "expense": [
+      "acquisti",
+      "cene_fuori",
+      "cibo",
+      "giochi",
+      "hardware",
+      "imprevisti",
+      "intrattenimento",
+      "macchina",
+      "regali",
+      "uscite",
+      "varie",
+      "viaggi"
+    ],
+    "invested": [
+      "bitpanda",
+      "moneyfarm"
+    ]
+  }
+}

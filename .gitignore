@@ -1,0 +1,9 @@
+# Byte-compiled / Cache Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.bak
+*.bak.*
+.pytest_cache/
+.vscode/
+.idea/
