@@ -10,13 +10,11 @@ import sys
 from pathlib import Path
 import inspect
 
-try:
-    from .finance_tracker import FinanceTracker
-    from .lib import normalize_date
-except ImportError:
-    from tools.finanza.finance_tracker import FinanceTracker
-    from tools.finanza.lib import normalize_date
+from tools.finanza.finance_tracker import FinanceTracker
+from tools.finanza.lib import normalize_date
 from core.dispatcher.base_tool import BaseTool, ToolResult
+from core.common.exceptions import SecurityAccessDeniedError
+from core.security.security_guard import SecurityGuard
 
 logger = getLogger("cecioclaw.tools.finanza")
 
@@ -306,10 +304,8 @@ class FinanzaTool(BaseTool):
         if ctx and getattr(ctx, "is_sandbox", False):
             ws_dir = getattr(ctx, "workspace_dir", None)
             if not ws_dir:
-                from core.common.exceptions import SecurityAccessDeniedError
                 raise SecurityAccessDeniedError("Access denied: Sandbox context missing workspace_dir")
             active_tracker = FinanceTracker(base_dir=ws_dir)
-            from core.security.security_guard import SecurityGuard
             for p in active_tracker.data_paths.values():
                 SecurityGuard.assert_sandbox_safe(p, ctx)
 

@@ -7,3 +7,20 @@ __pycache__/
 .pytest_cache/
 .vscode/
 .idea/
+
+# Virtual environments
+.venv/
+env/
+venv/
+ENV/
+
+# Testing and coverage
+.coverage
+htmlcov/
+.tox/
+
+# OS and temporary files
+.DS_Store
+Thumbs.db
+*.tmp
+*.tmp.*

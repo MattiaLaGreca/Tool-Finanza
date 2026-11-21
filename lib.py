@@ -21,71 +21,12 @@ import yaml
 
 logger = logging.getLogger("cecioclaw.tools.finanza")
 
-try:
-    from core.common.async_io import (
-        _sync_read_text,
-        _sync_atomic_write_text,
-        _get_path_lock,
-    )
-except ImportError:
-    import threading
-    import uuid
-    import time
-
-    _local_locks: Dict[Path, threading.RLock] = {}
-    _local_locks_lock = threading.Lock()
-
-    def _get_path_lock(path: Path) -> threading.RLock:
-        resolved = Path(path).resolve()
-        with _local_locks_lock:
-            if resolved not in _local_locks:
-                _local_locks[resolved] = threading.RLock()
-            return _local_locks[resolved]
-
-    def _sync_read_text(path: Path, encoding: str = "utf-8-sig") -> str:
-        file_path = Path(path)
-        try:
-            return file_path.read_text(encoding=encoding)
-        except UnicodeDecodeError:
-            try:
-                return file_path.read_text(encoding="cp1252")
-            except UnicodeDecodeError:
-                return file_path.read_text(encoding="latin-1")
-
-    def _sync_atomic_write_text(path: Path, content: str, encoding: str = "utf-8") -> None:
-        target_path = Path(path)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = target_path.with_name(f"{target_path.name}.tmp.{uuid.uuid4().hex}")
-        with _get_path_lock(target_path):
-            try:
-                with open(tmp_path, "w", encoding=encoding) as f:
-                    f.write(content)
-                    f.flush()
-                    os.fsync(f.fileno())
-                last_error = None
-                for attempt in range(3):
-                    try:
-                        os.replace(tmp_path, target_path)
-                        last_error = None
-                        break
-                    except (PermissionError, OSError) as err:
-                        last_error = err
-                        if attempt < 2:
-                            time.sleep(0.05)
-                if last_error is not None:
-                    raise last_error
-            finally:
-                if tmp_path.exists():
-                    try:
-                        tmp_path.unlink()
-                    except OSError:
-                        pass
-
-try:
-    from core.common.path_resolver import Paths
-    DEFAULT_ROOT = Paths.root
-except ImportError:
-    DEFAULT_ROOT = Path(__file__).resolve().parent.parent.parent
+from core.common.async_io import (
+    _sync_read_text,
+    _sync_atomic_write_text,
+    _get_path_lock,
+)
+from core.common.path_resolver import Paths
 
 
 # ============================================================================
@@ -222,11 +163,7 @@ def get_data_paths(base_dir: Optional[Path] = None) -> Dict[str, Path]:
     cfg = load_finanza_config()
     raw_data_dir = cfg.get("data_dir")
 
-    try:
-        from core.common.path_resolver import Paths
-        root_dir = Paths.root
-    except ImportError:
-        root_dir = DEFAULT_ROOT
+    root_dir = Paths.root
 
     if raw_data_dir:
         p = Path(raw_data_dir)
