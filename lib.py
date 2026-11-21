@@ -123,35 +123,27 @@ def get_data_paths(base_dir: Optional[Path] = None) -> Dict[str, Path]:
         base_path = Path(base_dir).resolve()
         is_sandbox_ws = (base_path.name == "workspace") or ("sandboxes" in base_path.parts) or ("sandbox" in str(base_path).lower())
 
-        if is_sandbox_ws:
-            data_dir = base_path
-            categories_path = base_path / 'categories.json'
+        if (base_path / 'Contabilità' / 'transactions.csv').exists() or (base_path / 'Contabilità').exists():
+            data_dir = base_path / 'Contabilità'
         elif (base_path / 'transactions.csv').exists() or (base_path / 'state.json').exists():
             data_dir = base_path
-            categories_path = (
-                base_path / 'categories.json'
-                if (base_path / 'categories.json').exists()
-                else (Path(__file__).parent / 'categories.json')
-            )
         elif (base_path / 'data' / 'Contabilità').exists():
             data_dir = base_path / 'data' / 'Contabilità'
-            categories_path = (
-                data_dir / 'categories.json'
-                if (data_dir / 'categories.json').exists()
-                else (Path(__file__).parent / 'categories.json')
-            )
+        elif (base_path / 'main_workspace' / 'Contabilità').exists():
+            data_dir = base_path / 'main_workspace' / 'Contabilità'
+        elif is_sandbox_ws:
+            data_dir = (base_path / 'Contabilità') if (base_path / 'Contabilità').exists() else base_path
         else:
-            data_dir = base_path / 'main_workspace' / 'data' / 'Contabilità'
-            if (data_dir / 'categories.json').exists():
-                categories_path = data_dir / 'categories.json'
-            elif (base_path / 'categories.json').exists():
-                categories_path = base_path / 'categories.json'
-            elif (base_path / 'tools' / 'finanza' / 'categories.json').exists():
-                categories_path = base_path / 'tools' / 'finanza' / 'categories.json'
-            elif base_path != Path.cwd() and not (base_path / 'config.yaml').exists():
-                categories_path = data_dir / 'categories.json'
-            else:
-                categories_path = Path(__file__).parent / 'categories.json'
+            data_dir = base_path / 'main_workspace' / 'Contabilità'
+
+        if (data_dir / 'categories.json').exists():
+            categories_path = data_dir / 'categories.json'
+        elif (base_path / 'categories.json').exists():
+            categories_path = base_path / 'categories.json'
+        elif (base_path / 'tools' / 'finanza' / 'categories.json').exists():
+            categories_path = base_path / 'tools' / 'finanza' / 'categories.json'
+        else:
+            categories_path = Path(__file__).parent / 'categories.json'
 
         return {
             'csv': data_dir / 'transactions.csv',
@@ -159,17 +151,19 @@ def get_data_paths(base_dir: Optional[Path] = None) -> Dict[str, Path]:
             'state': data_dir / 'state.json'
         }
 
-    # base_dir is None: caricamento autonomo e incapsulato da tools/finanza/config.yaml
+    # base_dir is None: carica da config.yaml o ricorre a main_workspace/Contabilità
     cfg = load_finanza_config()
-    raw_data_dir = cfg.get("data_dir")
-
+    raw_data_dir = cfg.get("data_dir", "main_workspace/Contabilità")
     root_dir = Paths.root
 
-    if raw_data_dir:
-        p = Path(raw_data_dir)
-        data_dir = p if p.is_absolute() else (root_dir / p).resolve()
+    p = Path(raw_data_dir)
+    candidate = p if p.is_absolute() else (root_dir / p).resolve()
+    if (candidate / "transactions.csv").exists() or (candidate / "state.json").exists() or candidate.exists():
+        data_dir = candidate
+    elif (root_dir / "main_workspace" / "Contabilità" / "transactions.csv").exists():
+        data_dir = (root_dir / "main_workspace" / "Contabilità").resolve()
     else:
-        data_dir = (root_dir / "main_workspace" / "data" / "Contabilità").resolve()
+        data_dir = candidate
 
     csv_path = data_dir / "transactions.csv"
     state_path = data_dir / "state.json"
@@ -676,10 +670,21 @@ def build_csv_line(tx: Dict[str, Any]) -> str:
     return f"{tx['id']},{tx['data']},{tx['tipo']},{tx['categoria']},{tx['importo']:.2f},{desc}"
 
 
-def rotate_backups(file_path: Path, max_backups: Optional[int] = None) -> None:
+def get_backups_dir(file_path: Path) -> Path:
+    """Restituisce il percorso alla cartella dei backup (sottocartella 'backups' dentro la cartella del file)."""
+    cfg = load_finanza_config()
+    subfolder = cfg.get("backups_dir", "backups")
+    return file_path.parent / subfolder
+
+
+def rotate_backups(
+    file_path: Path,
+    max_backups: Optional[int] = None,
+    backups_dir: Optional[Path] = None,
+) -> Path:
     """
-    Esegue la rotazione FIFO dei backup per il file specificato.
-    File creati: file.bak (più recente), file.bak.1, file.bak.2, ..., file.bak.(max_backups-1).
+    Esegue la rotazione FIFO dei backup per il file specificato dentro la sottocartella backups/.
+    File creati: backups/file.bak (più recente), backups/file.bak.1, ..., backups/file.bak.(max_backups-1).
     """
     if max_backups is None:
         max_backups = get_max_backups()
@@ -690,12 +695,15 @@ def rotate_backups(file_path: Path, max_backups: Optional[int] = None) -> None:
     if not path_obj.exists() or path_obj.stat().st_size == 0:
         return
 
-    bak_base = path_obj.with_name(f"{path_obj.name}.bak")
+    target_backup_dir = Path(backups_dir) if backups_dir is not None else get_backups_dir(path_obj)
+    target_backup_dir.mkdir(parents=True, exist_ok=True)
+
+    bak_base = target_backup_dir / f"{path_obj.name}.bak"
 
     # Ruota i file esistenti a ritroso
     for i in range(max_backups - 1, 0, -1):
-        src = bak_base if i == 1 else path_obj.with_name(f"{path_obj.name}.bak.{i-1}")
-        dst = path_obj.with_name(f"{path_obj.name}.bak.{i}")
+        src = bak_base if i == 1 else target_backup_dir / f"{path_obj.name}.bak.{i-1}"
+        dst = target_backup_dir / f"{path_obj.name}.bak.{i}"
         if src.exists():
             try:
                 shutil.copy2(src, dst)
@@ -707,6 +715,8 @@ def rotate_backups(file_path: Path, max_backups: Optional[int] = None) -> None:
         shutil.copy2(path_obj, bak_base)
     except Exception as e:
         logger.warning("Errore durante la creazione del backup primario %s: %s", bak_base, e)
+
+    return target_backup_dir
 
 
 def write_transactions_csv(

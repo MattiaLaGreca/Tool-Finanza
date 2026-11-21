@@ -24,6 +24,8 @@ logger = logging.getLogger("cecioclaw.tools.finanza")
 
 from tools.finanza.lib import (
     get_data_paths,
+    get_backups_dir,
+    load_finanza_config,
     load_csv,
     write_transactions_csv,
     normalize_date,
@@ -195,10 +197,15 @@ class FinanceTracker:
         except (json.JSONDecodeError, UnicodeDecodeError, Exception) as err:
             logger.error("Corruption detected in accounting file %s: %s", path, err)
 
-            # Check for backup file (.bak)
-            bak_path = path.with_name(f"{path.name}.bak")
-            alt_bak_path = path.with_suffix(f"{path.suffix}.bak")
-            backup_to_try = bak_path if bak_path.exists() else (alt_bak_path if alt_bak_path.exists() else None)
+            # Check for backup file (.bak) in backups/ subfolder first, then same dir
+            backups_dir = get_backups_dir(path)
+            candidates = [
+                backups_dir / f"{path.name}.bak",
+                backups_dir / f"{path.stem}.json.bak",
+                path.with_name(f"{path.name}.bak"),
+                path.with_suffix(f"{path.suffix}.bak"),
+            ]
+            backup_to_try = next((c for c in candidates if c.exists()), None)
 
             if backup_to_try and backup_to_try.exists():
                 try:
@@ -209,9 +216,11 @@ class FinanceTracker:
                 except Exception as bak_err:
                     logger.error("Anche il file di backup %s è illeggibile: %s", backup_to_try, bak_err)
 
-            # Save diagnostic copy of corrupted file
+            # Save diagnostic copy of corrupted file in backups/ if possible
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            corrupted_path = path.with_name(f"{path.name}.corrupted.{timestamp}")
+            corrupted_dir = backups_dir
+            corrupted_dir.mkdir(parents=True, exist_ok=True)
+            corrupted_path = corrupted_dir / f"{path.name}.corrupted.{timestamp}"
             try:
                 if raw_bytes is not None:
                     corrupted_path.write_bytes(raw_bytes)
@@ -242,7 +251,7 @@ class FinanceTracker:
         )
 
     def _save_categories(self) -> None:
-        """Save categories.json with automatic .bak backup."""
+        """Save categories.json with automatic .bak backup in backups/ subfolder."""
         categories_path = self.data_paths['categories']
         template_path = (Path(__file__).parent / 'categories.json').resolve()
         if categories_path.resolve() == template_path:
@@ -251,7 +260,9 @@ class FinanceTracker:
         categories_path.parent.mkdir(parents=True, exist_ok=True)
         if categories_path.exists():
             try:
-                bak_path = categories_path.with_name(f"{categories_path.name}.bak")
+                backups_dir = get_backups_dir(categories_path)
+                backups_dir.mkdir(parents=True, exist_ok=True)
+                bak_path = backups_dir / f"{categories_path.name}.bak"
                 bak_path.write_bytes(categories_path.read_bytes())
             except Exception as e:
                 logger.debug("Failed creating categories.json.bak: %s", e)
@@ -259,7 +270,10 @@ class FinanceTracker:
 
     def _load_state(self) -> Dict:
         """Load state.json safely with corruption protection."""
-        state_path = self.data_paths['state']
+        state_path = self.data_paths.get('state')
+        if not state_path or not state_path.exists():
+            self.data_paths = get_data_paths(self.base_dir)
+            state_path = self.data_paths.get('state')
         return self._safe_load_accounting_json(
             state_path,
             lambda: {'offset': {'base': 0}, 'resoconti': {}}
@@ -267,8 +281,11 @@ class FinanceTracker:
     
     def _load_transactions(self) -> tuple:
         """Load transactions from CSV."""
-        csv_path = self.data_paths['csv']
-        if not csv_path.exists():
+        csv_path = self.data_paths.get('csv')
+        if not csv_path or not csv_path.exists():
+            self.data_paths = get_data_paths(self.base_dir)
+            csv_path = self.data_paths.get('csv')
+        if not csv_path or not csv_path.exists():
             return ('id,data,tipo,categoria,importo,descrizione', [])
         
         result = load_csv(csv_path)
@@ -323,9 +340,13 @@ Comandi disponibili:
         lines.append(f'📈 Investimenti: {fmt_euro(total_market_value)} (P&L: {pl_sign}{fmt_euro(abs(total_pl))})')
         
         if emergency_fund is not None:
-            if emergency_fund >= 6:
+            cfg = load_finanza_config()
+            rules = cfg.get("financial_rules", {})
+            target_ef = rules.get("emergency_fund_target_months", 6)
+            warn_ef = rules.get("emergency_fund_warning_months", 3)
+            if emergency_fund >= target_ef:
                 lines.append(f'🛡️ Emergency fund: {emergency_fund:.1f} mesi')
-            elif emergency_fund >= 3:
+            elif emergency_fund >= warn_ef:
                 lines.append(f'⚡ Emergency fund: {emergency_fund:.1f} mesi')
             else:
                 lines.append(f'🚨 Emergency fund: {emergency_fund:.1f} mesi!')
@@ -1338,11 +1359,8 @@ Comandi disponibili:
         platform = str(platform_raw).lower().strip()
 
         state = self._load_state()
-        if 'resoconti' not in state: state['resoconti'] = {}
-        if not isinstance(state['resoconti'].get('saldo_bitpanda_attuale'), list):
-            state['resoconti']['saldo_bitpanda_attuale'] = []
-        if not isinstance(state['resoconti'].get('saldo_moneyfarm_attuale'), list):
-            state['resoconti']['saldo_moneyfarm_attuale'] = []
+        if 'resoconti' not in state:
+            state['resoconti'] = {}
 
         today = datetime.now()
         date_str = f"{str(today.day).zfill(2)}/{str(today.month).zfill(2)}/{today.year}"
@@ -1350,52 +1368,48 @@ Comandi disponibili:
 
         updated = []
 
-        if platform in ['bitpanda', 'all']:
-            bp_str = str(val_str1)
-            try:
-                new_value = float(bp_str.replace(',', '.'))
-            except ValueError:
-                return '🦔 Errore: valore non valido per Bitpanda.'
-
-            state['resoconti']['saldo_bitpanda_attuale'].append({'value': new_value, 'note': new_note})
-            if platform == 'bitpanda': updated.append('Bitpanda')
-
-        if platform in ['moneyfarm', 'all']:
-            if platform == 'all':
-                if val_str2 is None:
-                    return '🦔 Errore: con "all" serve il valore per entrambe le piattaforme.\n   Uso: /update-portfolio all <bitpanda_value> <moneyfarm_value>'
-                mf_str = str(val_str2)
-            else:
-                mf_str = str(val_str1)
-
-            try:
-                mf_value = float(mf_str.replace(',', '.'))
-            except ValueError:
-                return '🦔 Errore: valore non valido per Moneyfarm.'
-
-            state['resoconti']['saldo_moneyfarm_attuale'].append({'value': mf_value, 'note': new_note})
-            if platform == 'moneyfarm': updated.append('Moneyfarm')
-
         if platform == 'all':
-            updated.extend(['Bitpanda', 'Moneyfarm'])
+            if val_str2 is None:
+                return '🦔 Errore: con "all" serve il valore per entrambe le piattaforme.\n   Uso: /update-portfolio all <bitpanda_value> <moneyfarm_value>'
+            for p_name, val_raw in [('bitpanda', val_str1), ('moneyfarm', val_str2)]:
+                try:
+                    num_val = float(str(val_raw).replace(',', '.'))
+                except ValueError:
+                    return f'🦔 Errore: valore non valido per {p_name}.'
+                key = f'saldo_{p_name}_attuale'
+                if not isinstance(state['resoconti'].get(key), list):
+                    state['resoconti'][key] = []
+                state['resoconti'][key].append({'value': num_val, 'note': new_note})
+                updated.append(p_name.capitalize())
+        else:
+            try:
+                num_val = float(str(val_str1).replace(',', '.'))
+            except ValueError:
+                return f'🦔 Errore: valore non valido per {platform}.'
+            key = f'saldo_{platform}_attuale'
+            if not isinstance(state['resoconti'].get(key), list):
+                state['resoconti'][key] = []
+            state['resoconti'][key].append({'value': num_val, 'note': new_note})
+            updated.append(platform.capitalize())
 
         state_path = self.data_paths['state']
         state_path.parent.mkdir(parents=True, exist_ok=True)
         if state_path.exists():
             try:
-                bak_path = state_path.with_name(f"{state_path.name}.bak")
+                backups_dir = get_backups_dir(state_path)
+                backups_dir.mkdir(parents=True, exist_ok=True)
+                bak_path = backups_dir / f"{state_path.name}.bak"
                 bak_path.write_bytes(state_path.read_bytes())
             except Exception as e:
                 logger.debug("Failed creating state.json.bak: %s", e)
         state_path.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding='utf-8')
 
         lines = ['🦔 PORTFOLIO AGGIORNATO\n']
-        if 'Bitpanda' in updated:
-            val = state['resoconti']['saldo_bitpanda_attuale'][-1]['value']
-            lines.append(f'💹 Bitpanda: {val}€')
-        if 'Moneyfarm' in updated:
-            val = state['resoconti']['saldo_moneyfarm_attuale'][-1]['value']
-            lines.append(f'🏦 Moneyfarm: {val}€')
+        for p in updated:
+            key = f'saldo_{p.lower()}_attuale'
+            if state['resoconti'].get(key):
+                val = state['resoconti'][key][-1]['value']
+                lines.append(f'💹 {p}: {val}€')
 
         lines.append('\n✅ Valori aggiornati in state.json (cronologia conservata)\n')
         return '\n'.join(lines)

@@ -308,6 +308,23 @@ class FinanzaTool(BaseTool):
             active_tracker = FinanceTracker(base_dir=ws_dir)
             for p in active_tracker.data_paths.values():
                 SecurityGuard.assert_sandbox_safe(p, ctx)
+        elif agent_name and agent_name not in ("default", ""):
+            # Modello BaseTool context-aware: ricava la directory contabile dalle cartelle dell'agente chiamante
+            try:
+                from core.common.path_resolver import _get_agent_allowed_dirs
+                allowed = _get_agent_allowed_dirs(agent_name)
+                candidate_dir = None
+                for d in allowed:
+                    if (d / "transactions.csv").exists():
+                        candidate_dir = d
+                        break
+                    elif d.name.lower() in ("contabilità", "contabilita") and d.exists():
+                        candidate_dir = d
+                        break
+                if candidate_dir:
+                    active_tracker = FinanceTracker(base_dir=candidate_dir)
+            except Exception as e:
+                logger.debug("Failed to resolve agent context directory for %s: %s", agent_name, e)
 
         if not args:
             if hasattr(active_tracker, "cmd_help"):

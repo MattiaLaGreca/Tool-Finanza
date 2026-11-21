@@ -171,7 +171,7 @@ def test_fifo_backup_rotation_and_atomic_write(tmp_path):
         for i in range(5):
             write_transactions_csv(csv_file, header, transactions)
 
-    backups = list(tmp_path.glob("transactions.csv.bak*"))
+    backups = list((tmp_path / "backups").glob("transactions.csv.bak*"))
     assert len(backups) == 3
 
 
@@ -377,7 +377,7 @@ def test_corrupted_categories_raises_or_restores(tmp_path):
         FinanceTracker(base_dir=tmp_path)
     assert "File contabile corrotto" in str(exc_info.value)
 
-    diag_files = list(cat_dir.glob("categories.json.corrupted.*"))
+    diag_files = list(cat_dir.glob("categories.json.corrupted.*")) + list((cat_dir / "backups").glob("categories.json.corrupted.*"))
     assert len(diag_files) >= 1
 
 

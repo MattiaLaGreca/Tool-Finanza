@@ -1,3 +1,12 @@
-# Configurazione locale autonoma del tool Finanza
-data_dir: "main_workspace/data/Contabilità"
+# Configurazione autonoma del tool Finanza per CecioClaw
+data_dir: "main_workspace/Contabilità"
+backups_dir: "backups"
 max_backups: 5
+
+# Regole finanziarie e soglie di alert
+financial_rules:
+  emergency_fund_target_months: 6
+  emergency_fund_warning_months: 3
+  concentration_risk_threshold: 0.50
+  rebalancing_target_allocation: 0.30
+  rebalancing_threshold_pct: 5
