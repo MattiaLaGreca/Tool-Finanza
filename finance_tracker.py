@@ -808,11 +808,6 @@ Comandi disponibili:
         except (ValueError, TypeError):
             return '🦔 Errore: ID deve essere un numero intero positivo (> 0)'
 
-        try:
-            from .lib import normalize_date, validate_amount
-        except ImportError:
-            from lib import normalize_date, validate_amount
-
         nuova_data = None
         if new_date_str:
             nuova_data = normalize_date(str(new_date_str))
@@ -966,11 +961,6 @@ Comandi disponibili:
         except (ValueError, TypeError):
             return '🦔 Errore: ID deve essere un numero intero positivo (> 0)'
 
-        try:
-            from .lib import normalize_date, validate_amount
-        except ImportError:
-            from lib import normalize_date, validate_amount
-
         nuova_data = None
         if new_date_str:
             nuova_data = normalize_date(str(new_date_str))
@@ -1017,20 +1007,11 @@ Comandi disponibili:
         nuova_categoria = None
         if new_cat_str:
             try:
-                from .lib import normalize_category, validate_category
-            except ImportError:
-                from lib import normalize_category, validate_category
-
-            try:
                 validate_category(str(new_cat_str), final_tipo, self.categories)
                 nuova_categoria = normalize_category(str(new_cat_str))
             except ValueError as e:
                 return f'🦔 Errore: {e}'
         elif nuovo_tipo and nuovo_tipo != tx['tipo']:
-            try:
-                from .lib import validate_category
-            except ImportError:
-                from lib import validate_category
             try:
                 validate_category(str(tx['categoria']), final_tipo, self.categories)
             except ValueError as e:
