@@ -93,6 +93,39 @@ class FinanzaTool(BaseTool):
         """Return the primary CLI command parameter for finanza tool."""
         return "command"
 
+    def get_reflex_criteria(self) -> str:
+        """Return semantic criteria for Reflex Layer matching."""
+        return "transazioni, transazione, mostrare le ultime transazioni, elenco movimenti contabili, visualizzare, registrare, modificare, cambiare tipo o eliminare spese, entrate, compensi ripetizioni, saldo, balance, portafoglio, investimenti e contabilità"
+
+    def get_reflex_parameter_questions(self) -> Optional[Dict[str, Any]]:
+        """Return parameter extraction questions for Reflex Layer."""
+        return {
+            "action": {
+                "type": "choice",
+                "instructions": "Quale operazione o azione specifica del tool finanza è richiesta?",
+                "criteria": {
+                    "edit": "modificare, cambiare tipo, aggiornare o correggere una transazione esistente",
+                    "add": "registrare o aggiungere una nuova spesa, uscita o entrata",
+                    "last": "vedere, mostrare o controllare le ultime transazioni registrate",
+                    "balance": "consultare il saldo, balance rapido o totale del conto",
+                    "confirm": "confermare una transazione prevista/expected convertendola in effettiva",
+                    "remove": "eliminare o cancellare una transazione per ID",
+                    "update_portfolio": "aggiornare il valore di mercato di piattaforme d'investimento (moneyfarm, bitpanda)",
+                    "categories": "elencare le categorie disponibili",
+                },
+            },
+            "type": {
+                "type": "choice",
+                "instructions": "Qual è la tipologia o stato della transazione finanziaria indicata o richiesta?",
+                "criteria": {
+                    "expected": "prevista, compenso futuro o non ancora incassato/saldato",
+                    "income": "entrata effettiva, guadagno, incasso, compenso ripetizioni già pagato",
+                    "expense": "spesa, uscita di denaro, acquisto o costo",
+                    "invested": "investimento o trasferimento di capitale",
+                },
+            },
+        }
+
     def __init__(self):
         """Initialize Finanza tool."""
         super().__init__()
